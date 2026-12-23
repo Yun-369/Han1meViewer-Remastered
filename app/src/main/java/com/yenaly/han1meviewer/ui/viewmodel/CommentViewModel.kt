@@ -64,6 +64,8 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
 
     private val _videoReplyFlow = MutableStateFlow(emptyList<VideoComments.VideoComment>())
     val videoReplyFlow = _videoReplyFlow.asStateFlow()
+    private var commentJob: Job? = null
+    private var commentRequestKey: Pair<String, String>? = null
     private var replyJob: Job? = null
     private var replyRequestId: String? = null
 
@@ -113,9 +115,13 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
         _videoCommentFlow.value = emptyList()
     }
     fun getComment(type: String, code: String) {
-        viewModelScope.launch {
+        val requestKey = type to code
+        commentJob?.cancel()
+        commentRequestKey = requestKey
+        commentJob = viewModelScope.launch {
             _videoCommentStateFlow.value = WebsiteState.Loading
             NetworkRepo.getComments(type, code).collect { state ->
+                if (commentRequestKey != requestKey) return@collect
                 _videoCommentStateFlow.value = state
                 _videoCommentFlow.update { prevList ->
                     when (state) {
@@ -219,35 +225,42 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
                     when (commentPlace) {
                         CommentPlace.COMMENT -> _videoCommentFlow.update { prevList ->
                             prevList.map { item ->
-                                if (item.reportableId == comment.reportableId){
+                                if (isSameComment(item, comment)) {
                                     item.handleCommentLike(argState.info)
                                 } else {
                                     item
                                 }
                             }
-//                            prevList.toMutableList().apply {
-//                                this[commentPosition] =
-//                                    this[commentPosition].handleCommentLike(argState.info)
-//                            }
                         }
 
                         CommentPlace.CHILD_COMMENT -> _videoReplyFlow.update { prevList ->
                             prevList.map { item ->
-                                if (item.reportableId == comment.reportableId){
+                                if (isSameComment(item, comment)) {
                                     item.handleCommentLike(argState.info)
                                 } else {
                                     item
                                 }
-//                            prevList.toMutableList().apply {
-//                                this[commentPosition] =
-//                                    this[commentPosition].handleCommentLike(argState.info)
-//                            }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun isSameComment(
+        a: VideoComments.VideoComment,
+        b: VideoComments.VideoComment,
+    ): Boolean {
+        if (!a.reportableId.isNullOrBlank() && !b.reportableId.isNullOrBlank()) {
+            return a.reportableId == b.reportableId
+        }
+        val aTarget = a.replyTargetIdOrNull
+        val bTarget = b.replyTargetIdOrNull
+        if (!aTarget.isNullOrBlank() && !bTarget.isNullOrBlank()) {
+            return aTarget == bTarget
+        }
+        return a.stableKey == b.stableKey
     }
 
     private fun VideoComments.VideoComment.handleCommentLike(

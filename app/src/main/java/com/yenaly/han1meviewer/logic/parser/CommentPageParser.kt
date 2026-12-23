@@ -12,78 +12,92 @@ import org.jsoup.nodes.Element
 @SuppressLint("BuildListAdds")
 internal fun parseComments(body: String): WebsiteState<VideoComments> {
 val jsonObject = JSONObject(body)
+if (!jsonObject.has("comments") || jsonObject.isNull("comments")) {
+    throw ParseException("comments field missing or null")
+}
 val commentBody = jsonObject.get("comments").toString()
 val parseBody = Jsoup.parse(commentBody).body()
 val csrfToken = parseBody.selectFirst(HtmlSelectors.CSRF_TOKEN)?.attr("value")
 val currentUserId = parseBody.selectFirst("input[name=comment-user-id]")?.attr("value")
 val commentList = mutableListOf<VideoComments.VideoComment>()
 val allCommentsClass = parseBody.getElementById("comment-start")
+val groups = groupTopLevelComments(allCommentsClass)
+var skippedCount = 0
 
-groupTopLevelComments(allCommentsClass).forEach { child: Element ->
-    val avatarUrl = child.selectFirst("img")?.absUrl("src")
-        .throwIfParseNull("comments", "avatarUrl")
-    val textClass = child.getElementsByClass("comment-index-text")
-    val nameAndDateClass = textClass.firstOrNull()
-    val username = nameAndDateClass?.selectFirst("a")?.ownText()?.trim()
-        .throwIfParseNull("comments", "username")
-    val date = nameAndDateClass?.selectFirst("span")?.ownText()?.trim()
-        .throwIfParseNull("comments", "date")
-    val content = textClass.getOrNull(1)?.text()
-        .throwIfParseNull("comments", "content")
-    val hasMoreReplies = child.replyButton() != null
-    val thumbUp = child.getElementById("comment-like-form-wrapper")
-        ?.select("span[style]")?.getOrNull(1)
-        ?.text()?.toIntOrNull()
-    val id = child.commentThreadId()
+groups.forEach { child: Element ->
+    try {
+        val avatarUrl = child.selectFirst("img")?.absUrl("src")
+            .throwIfParseNull("comments", "avatarUrl")
+        val textClass = child.getElementsByClass("comment-index-text")
+        val nameAndDateClass = textClass.firstOrNull()
+        val username = nameAndDateClass?.selectFirst("a")?.ownText()?.trim()
+            .throwIfParseNull("comments", "username")
+        val date = nameAndDateClass?.selectFirst("span")?.ownText()?.trim()
+            .throwIfParseNull("comments", "date")
+        val content = textClass.getOrNull(1)?.text()
+            .throwIfParseNull("comments", "content")
+        val hasMoreReplies = child.replyButton() != null
+        val thumbUp = child.getElementById("comment-like-form-wrapper")
+            ?.select("span[style]")?.getOrNull(1)
+            ?.text()?.toIntOrNull()
+        val id = child.commentThreadId()
 
-    val foreignId = child.getElementById("foreign_id")?.attr("value")
-    val isPositive = child.getElementById("is_positive")?.attr("value")
-    val likeUserId = child.selectFirst("input[name=comment-like-user-id]")?.attr("value")
-    val commentLikesCount =
-        child.selectFirst("input[name=comment-likes-count]")?.attr("value")
-    val commentLikesSum = child.selectFirst("input[name=comment-likes-sum]")?.attr("value")
-    val likeCommentStatus =
-        child.selectFirst("input[name=like-comment-status]")?.attr("value")
-    val unlikeCommentStatus =
-        child.selectFirst("input[name=unlike-comment-status]")?.attr("value")
+        val foreignId = child.getElementById("foreign_id")?.attr("value")
+        val isPositive = child.getElementById("is_positive")?.attr("value")
+        val likeUserId = child.selectFirst("input[name=comment-like-user-id]")?.attr("value")
+        val commentLikesCount =
+            child.selectFirst("input[name=comment-likes-count]")?.attr("value")
+        val commentLikesSum = child.selectFirst("input[name=comment-likes-sum]")?.attr("value")
+        val likeCommentStatus =
+            child.selectFirst("input[name=like-comment-status]")?.attr("value")
+        val unlikeCommentStatus =
+            child.selectFirst("input[name=unlike-comment-status]")?.attr("value")
 
-    val post = VideoComments.VideoComment.POST(
-        foreignId.logIfParseNull("comments", "foreignId", loginNeeded = true),
-        isPositive == "1",
-        likeUserId.logIfParseNull("comments", "likeUserId", loginNeeded = true),
-        commentLikesCount?.toIntOrNull().logIfParseNull(
-            "comments",
-            "commentLikesCount", loginNeeded = true
-        ),
-        commentLikesSum?.toIntOrNull().logIfParseNull(
-            "comments",
-            "commentLikesSum", loginNeeded = true
-        ),
-        likeCommentStatus == "1",
-        unlikeCommentStatus == "1",
-    )
-    val regex = """\d+""".toRegex()
-    val replyCountText = child.replyButton()?.text().orEmpty()
-    val replyCount = regex.find(replyCountText)?.value?.toInt()
-    val reportRedirectUrl = ""
-    val reportableId = child.select("span.report-btn").first()?.attr("data-reportable-id")
-    val reportableType = child.select("span.report-btn").first()?.attr("data-reportable-type")
-
-    commentList.add(
-        VideoComments.VideoComment(
-            avatar = avatarUrl, username = username, date = date,
-            content = content, hasMoreReplies = hasMoreReplies, replyCount = replyCount,
-            thumbUp = thumbUp.logIfParseNull("comments", "thumbUp"),
-            id = id.logIfParseNull("comments", "id"),
-            isChildComment = false, post = post,
-            redirectUrl = reportRedirectUrl, reportableId = reportableId, reportableType = reportableType
+        val post = VideoComments.VideoComment.POST(
+            foreignId.logIfParseNull("comments", "foreignId", loginNeeded = true),
+            isPositive == "1",
+            likeUserId.logIfParseNull("comments", "likeUserId", loginNeeded = true),
+            commentLikesCount?.toIntOrNull().logIfParseNull(
+                "comments",
+                "commentLikesCount", loginNeeded = true
+            ),
+            commentLikesSum?.toIntOrNull().logIfParseNull(
+                "comments",
+                "commentLikesSum", loginNeeded = true
+            ),
+            likeCommentStatus == "1",
+            unlikeCommentStatus == "1",
         )
-    )
+        val regex = """\d+""".toRegex()
+        val replyCountText = child.replyButton()?.text().orEmpty()
+        val replyCount = regex.find(replyCountText)?.value?.toIntOrNull()
+        val reportRedirectUrl = ""
+        val reportableId = child.select("span.report-btn").first()?.attr("data-reportable-id")
+        val reportableType = child.select("span.report-btn").first()?.attr("data-reportable-type")
+
+        commentList.add(
+            VideoComments.VideoComment(
+                avatar = avatarUrl, username = username, date = date,
+                content = content, hasMoreReplies = hasMoreReplies, replyCount = replyCount,
+                thumbUp = thumbUp.logIfParseNull("comments", "thumbUp"),
+                id = id.logIfParseNull("comments", "id"),
+                isChildComment = false, post = post,
+                redirectUrl = reportRedirectUrl, reportableId = reportableId, reportableType = reportableType
+            )
+        )
+    } catch (_: ParseException) {
+        skippedCount++
+        Log.d("comments", "skip a top-level comment block that does not match the comment markup")
+    }
 }
-Log.d("commentList", commentList.toString())
+if (groups.isNotEmpty() && commentList.isEmpty() && skippedCount > 0) {
+    throw ParseException("all top-level comment blocks failed to parse")
+}
+val deduplicated = commentList.distinctBy { it.stableKey }.toMutableList()
+Log.d("commentList", deduplicated.toString())
 return WebsiteState.Success(
     VideoComments(
-        commentList,
+        deduplicated,
         currentUserId,
         csrfToken
     )
@@ -94,16 +108,14 @@ internal fun parseCommentReplies(body: String): WebsiteState<VideoComments> {
 val jsonObject = JSONObject(body)
 val replyBody = jsonObject.replyHtml()
 val replyList = mutableListOf<VideoComments.VideoComment>()
+val visited = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Element, Boolean>())
 val parseBody = Jsoup.parse(replyBody).body()
 val roots = parseBody.select("div[id^=reply-start]").filter { start ->
     start.parents().none { it.id().startsWith("reply-start") }
 }
 val sources = roots.ifEmpty { listOf(parseBody) }
-sources.forEach { collectReplies(it, replyList) }
-if (replyList.isEmpty()) {
-    parseBody.select("div[id^=reply-start]").forEach { collectReplies(it, replyList) }
-}
-return WebsiteState.Success(VideoComments(replyList))
+sources.forEach { collectReplies(it, replyList, visited) }
+return WebsiteState.Success(VideoComments(replyList.distinctBy { it.stableKey }.toMutableList()))
 }
 
 /**
@@ -199,7 +211,12 @@ private fun JSONObject.replyHtml(): String {
     return value.toString()
 }
 
-private fun collectReplies(root: Element, out: MutableList<VideoComments.VideoComment>) {
+private fun collectReplies(
+    root: Element,
+    out: MutableList<VideoComments.VideoComment>,
+    visited: MutableSet<Element>,
+) {
+    if (!visited.add(root)) return
     val children = root.children()
     if (children.isEmpty()) return
     val before = out.size
@@ -210,7 +227,7 @@ private fun collectReplies(root: Element, out: MutableList<VideoComments.VideoCo
     if (wrapped.isNotEmpty()) {
         wrapped.forEach { block ->
             if (block.id().startsWith("reply-start")) {
-                collectReplies(block, out)
+                collectReplies(block, out, visited)
                 return@forEach
             }
             val sibling = block.nextElementSibling()
@@ -223,7 +240,7 @@ private fun collectReplies(root: Element, out: MutableList<VideoComments.VideoCo
                 sibling ?: block
             }
             appendReply(out, block, post)
-            block.select("div[id^=reply-start]").forEach { collectReplies(it, out) }
+            block.select("div[id^=reply-start]").forEach { collectReplies(it, out, visited) }
         }
         if (out.size > before) return
     }
@@ -234,17 +251,17 @@ private fun collectReplies(root: Element, out: MutableList<VideoComments.VideoCo
             basic.selectFirst(".comment-index-text") == null
         ) {
             if (basic.id().startsWith("reply-start")) {
-                collectReplies(basic, out)
+                collectReplies(basic, out, visited)
             } else {
-                basic.select("div[id^=reply-start]").forEach { collectReplies(it, out) }
+                basic.select("div[id^=reply-start]").forEach { collectReplies(it, out, visited) }
             }
             index++
             continue
         }
         val post = children.getOrNull(index + 1)
         appendReply(out, basic, post)
-        basic.select("div[id^=reply-start]").forEach { collectReplies(it, out) }
-        post?.select("div[id^=reply-start]")?.forEach { collectReplies(it, out) }
+        basic.select("div[id^=reply-start]").forEach { collectReplies(it, out, visited) }
+        post?.select("div[id^=reply-start]")?.forEach { collectReplies(it, out, visited) }
         index += 2
     }
     // 回复有时和一级评论一样，是连续的兄弟节点，不是两两成对的包裹层。

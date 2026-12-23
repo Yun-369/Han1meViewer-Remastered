@@ -55,6 +55,7 @@ import com.yenaly.han1meviewer.ui.preview.fakeCommentList
 import com.yenaly.han1meviewer.ui.screen.rememberRandomLoadingHint
 import com.yenaly.han1meviewer.util.parseTimeStrToMinutes
 import com.yenaly.han1meviewer.util.safeSortedBy
+import com.yenaly.han1meviewer.util.withUniqueKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -132,8 +133,11 @@ fun ChildCommentScreen(
         }
     }
 
-    val sortedComments = remember(comments) {
-        comments.safeSortedBy({ parseTimeStrToMinutes(it.date) }, descending = false)
+    val keyedComments = remember(comments) {
+        comments.safeSortedBy({ parseTimeStrToMinutes(it.date) }, descending = false).withUniqueKeys()
+    }
+    val sortedComments = remember(keyedComments) {
+        keyedComments.map { it.second }
     }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
@@ -237,7 +241,7 @@ fun ChildCommentScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(sortedComments, key = { it.stableKey }) { comment ->
+                    items(keyedComments, key = { it.first }) { (_, comment) ->
                         VideoCommentCard(
                             comment = comment,
                             onReply = {

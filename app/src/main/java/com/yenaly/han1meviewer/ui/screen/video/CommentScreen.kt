@@ -70,6 +70,7 @@ import com.yenaly.han1meviewer.ui.component.lazy.LazyColumn
 import com.yenaly.han1meviewer.ui.preview.fakeCommentList
 import com.yenaly.han1meviewer.util.parseTimeStrToMinutes
 import com.yenaly.han1meviewer.util.safeSortedBy
+import com.yenaly.han1meviewer.util.withUniqueKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -132,8 +133,11 @@ fun CommentScreen(
         }
     }
 
-    val sortedComments = remember(comments, sortType) {
-        sortComments(comments, sortType)
+    val keyedComments = remember(comments, sortType) {
+        sortComments(comments, sortType).withUniqueKeys()
+    }
+    val sortedComments = remember(keyedComments) {
+        keyedComments.map { it.second }
     }
     val showCommentFab by rememberCommentFabVisibility(listState)
 
@@ -297,7 +301,7 @@ fun CommentScreen(
                                 }
                             }
 
-                            items(sortedComments, key = { it.stableKey }) { comment ->
+                            items(keyedComments, key = { it.first }) { (_, comment) ->
                                 VideoCommentCard(
                                     comment = comment,
                                     onReply = {
